@@ -1,0 +1,22 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "ollama": {
+      "baseUrl": "http://localhost:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "models": [
+        {
+          "id": "hf.co/unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M",
+          "name": "Qwen4-35B-A3B (Local Ollama)",
+          "contextWindow": 32768
+        },
+        {
+          "id": "hf.co/unsloth/Inkling-2-Mini-GGUF:Q4_K_M",
+          "name": "Inkling-2-Mini (Local Ollama)",
+          "contextWindow": 32768
+        }
+      ]
+    }
+  }
+}
