@@ -33,9 +33,19 @@ You can also pass flags to skip the interactive prompt or pick a model directly:
 
 The script verifies macOS, then reads your Apple Silicon chip and unified memory via `sysctl`.
 
-If your Mac has 32 GB or more of unified memory, it defaults to `Qwen4-35B-A3B` (`hf.co/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`, 35.2 GB). You get a real step up in coding and agent capability while still leaving room for the KV cache.
+If your Mac has 64 GB or more of unified memory, it defaults to `Qwen4-35B-A3B` (`hf.co/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M`, 35.2 GB). You get a real step up in coding and agent capability while still leaving room for the KV cache. (macOS lets the GPU use roughly 2/3 to 3/4 of unified memory, so a 35.2 GB file does not fit on a 32 GB Mac.)
 
-If your Mac has less than 32 GB of unified memory, it defaults to `Inkling-2-Mini` (`hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M`). It runs smoothly on 8-24 GB machines without dragging the system into swap.
+Below 64 GB, it defaults to `Inkling-2-Mini` and picks the quantization that fits your memory:
+
+| Unified memory | Quantization | File size |
+| --- | --- | --- |
+| 48 GB or more | `UD-Q8_K_XL` | 22.9 GB |
+| 32-47 GB | `UD-Q4_K_XL` | 17.6 GB |
+| 20-31 GB | `UD-Q3_K_XL` | 13.6 GB |
+| 14-19 GB | `UD-Q2_K_XL` | 9.1 GB |
+| under 14 GB | `UD-IQ1_S` (with a warning: expect swapping) | 7.8 GB |
+
+Pass `--quant <tag>` to pull a different Inkling-2-Mini quantization, for example `./setup.sh --model inkling2 --quant UD-Q4_K_M`.
 
 Either way, the prompt shows `[1]` and `[2]` so you can press Enter for the default or override it.
 

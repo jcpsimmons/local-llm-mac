@@ -8,8 +8,8 @@
 #
 # What this script does:
 #   1. Verifies macOS and reads your Apple chip + unified memory via sysctl.
-#   2. Recommends Qwen4-35B-A3B (>= 32 GB) or Inkling-2-Mini (< 32 GB) and
-#      lets you pick or override the choice.
+#   2. Recommends Qwen4-35B-A3B (>= 64 GB) or Inkling-2-Mini (< 64 GB, with a
+#      quantization sized to your memory) and lets you pick or override it.
 #   3. Installs Homebrew (if missing), hf, ollama, and pi.
 #   4. Starts `ollama serve` if port 11434 is not already listening.
 #   5. Pulls your chosen GGUF model via `ollama pull`.
@@ -18,7 +18,7 @@
 #   7. Runs a quick `curl` sanity check against the local OpenAI-compatible API.
 #
 # Usage:
-#   ./setup.sh [--model qwen4|inkling2] [--yes] [--dry-run] [--help]
+#   ./setup.sh [--model qwen4|inkling2] [--quant <tag>] [--yes] [--dry-run] [--help]
 
 set -euo pipefail
 
@@ -32,8 +32,13 @@ QWEN4_SIZE="35.2 GB"
 
 INKLING2_KEY="inkling2"
 INKLING2_LABEL="Inkling-2-Mini"
-INKLING2_ID="hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M"
-INKLING2_SIZE="~5-8 GB"
+INKLING2_REPO="hf.co/unsloth/Inkling-2-Mini-GGUF"
+# INKLING2_ID and INKLING2_SIZE are set after memory detection (see step 2),
+# because the right quantization depends on how much unified memory you have.
+
+# Qwen4's UD-Q4_K_M is 35.2 GB, so recommend it only where it fits with room
+# for the KV cache. macOS lets the GPU use roughly 2/3 to 3/4 of unified memory.
+QWEN4_MIN_GB=64
 
 OLLAMA_HOST_URL="http://localhost:11434"
 OLLAMA_API_URL="${OLLAMA_HOST_URL}/v1"
@@ -46,6 +51,7 @@ PI_MODELS_FILE="${PI_AGENT_DIR}/models.json"
 DRY_RUN=0
 AUTO_YES=0
 MODEL_OVERRIDE=""
+QUANT_OVERRIDE=""
 
 usage() {
   cat <<'EOF'
@@ -53,6 +59,8 @@ Usage: ./setup.sh [options]
 
 Options:
   --model <qwen4|inkling2>  Select a model directly instead of using the prompt
+  --quant <tag>             Inkling-2-Mini quantization to pull (e.g. UD-Q4_K_XL),
+                            instead of the one picked for your memory
   -y, --yes                 Accept the hardware-recommended model non-interactively
   --dry-run                 Print every command and file write without changing anything
   -h, --help                Show this help text and exit
@@ -89,6 +97,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --model=*)
       MODEL_OVERRIDE="$(normalize_model_flag "${1#*=}")"
+      shift
+      ;;
+    --quant)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --quant requires a value (e.g. 'UD-Q3_K_XL')." >&2
+        exit 1
+      fi
+      QUANT_OVERRIDE="$2"
+      shift 2
+      ;;
+    --quant=*)
+      QUANT_OVERRIDE="${1#*=}"
       shift
       ;;
     -y|--yes)
@@ -189,11 +209,25 @@ MEM_GB=$(( MEM_BYTES / 1024 / 1024 / 1024 ))
 echo "Chip:   ${CHIP_NAME}"
 echo "Memory: ${MEM_GB} GB unified memory"
 
+# Pick an Inkling-2-Mini quantization that leaves room for the KV cache.
+# File sizes are from the unsloth/Inkling-2-Mini-GGUF repo.
+INKLING2_TOO_SMALL=0
+if [[ -n "$QUANT_OVERRIDE" ]]; then
+  INKLING2_QUANT="$QUANT_OVERRIDE"; INKLING2_SIZE="see Hugging Face"
+elif (( MEM_GB >= 48 )); then INKLING2_QUANT="UD-Q8_K_XL"; INKLING2_SIZE="22.9 GB"
+elif (( MEM_GB >= 32 )); then INKLING2_QUANT="UD-Q4_K_XL"; INKLING2_SIZE="17.6 GB"
+elif (( MEM_GB >= 20 )); then INKLING2_QUANT="UD-Q3_K_XL"; INKLING2_SIZE="13.6 GB"
+elif (( MEM_GB >= 14 )); then INKLING2_QUANT="UD-Q2_K_XL"; INKLING2_SIZE="9.1 GB"
+else
+  INKLING2_QUANT="UD-IQ1_S"; INKLING2_SIZE="7.8 GB"; INKLING2_TOO_SMALL=1
+fi
+INKLING2_ID="${INKLING2_REPO}:${INKLING2_QUANT}"
+
 # ---------------------------------------------------------------------------
 # 3. Recommend a model and let the user choose
 # ---------------------------------------------------------------------------
 section "Model recommendation"
-if (( MEM_GB >= 32 )); then
+if (( MEM_GB >= QWEN4_MIN_GB )); then
   RECOMMENDED_KEY="$QWEN4_KEY"
   RECOMMENDED_NUM="1"
   echo "Recommended: ${QWEN4_LABEL} (${QWEN4_ID}, ${QWEN4_SIZE})"
@@ -202,9 +236,13 @@ if (( MEM_GB >= 32 )); then
 else
   RECOMMENDED_KEY="$INKLING2_KEY"
   RECOMMENDED_NUM="2"
-  echo "Recommended: ${INKLING2_LABEL} (${INKLING2_ID})"
-  echo "Why: With ${MEM_GB} GB unified memory (< 32 GB), Inkling-2-Mini runs smoothly"
-  echo "     on 8-24 GB Macs without pushing your system into swap."
+  echo "Recommended: ${INKLING2_LABEL} (${INKLING2_ID}, ${INKLING2_SIZE})"
+  echo "Why: With ${MEM_GB} GB unified memory, this quantization of Inkling-2-Mini"
+  echo "     fits alongside the KV cache without pushing your system into swap."
+  if [[ "$INKLING2_TOO_SMALL" -eq 1 ]]; then
+    echo "Warning: even the smallest Inkling-2-Mini file (${INKLING2_SIZE}) is close to"
+    echo "         all of your ${MEM_GB} GB of memory, so expect heavy swapping."
+  fi
 fi
 
 SELECTED_KEY=""
@@ -218,7 +256,7 @@ else
   echo ""
   echo "Choose a model to download and configure:"
   echo "  [1] ${QWEN4_LABEL}   (${QWEN4_ID}, ${QWEN4_SIZE})"
-  echo "  [2] ${INKLING2_LABEL}  (${INKLING2_ID})"
+  echo "  [2] ${INKLING2_LABEL}  (${INKLING2_ID}, ${INKLING2_SIZE})"
   while true; do
     printf 'Enter 1 or 2 [default: %s]: ' "$RECOMMENDED_NUM"
     if ! IFS= read -r choice; then
@@ -245,8 +283,8 @@ fi
 if [[ "$SELECTED_KEY" == "$QWEN4_KEY" ]]; then
   SELECTED_LABEL="$QWEN4_LABEL"
   SELECTED_ID="$QWEN4_ID"
-  if (( MEM_GB < 32 )); then
-    echo "Warning: ${QWEN4_LABEL} (${QWEN4_SIZE}) needs substantial memory and may swap on a ${MEM_GB} GB Mac."
+  if (( MEM_GB < QWEN4_MIN_GB )); then
+    echo "Warning: ${QWEN4_LABEL} (${QWEN4_SIZE}) is too large to fit comfortably in ${MEM_GB} GB and will likely swap."
   fi
 else
   SELECTED_LABEL="$INKLING2_LABEL"
