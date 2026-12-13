@@ -27,12 +27,12 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 QWEN4_KEY="qwen4"
 QWEN4_LABEL="Qwen4-35B-A3B"
-QWEN4_ID="hf.co/unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M"
-QWEN4_SIZE="~22-36 GB"
+QWEN4_ID="hf.co/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+QWEN4_SIZE="35.2 GB"
 
 INKLING2_KEY="inkling2"
 INKLING2_LABEL="Inkling-2-Mini"
-INKLING2_ID="hf.co/unsloth/Inkling-2-Mini-GGUF:Q4_K_M"
+INKLING2_ID="hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M"
 INKLING2_SIZE="~5-8 GB"
 
 OLLAMA_HOST_URL="http://localhost:11434"
